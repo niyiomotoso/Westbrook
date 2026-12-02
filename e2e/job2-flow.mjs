@@ -198,6 +198,7 @@ await ap.waitForSelector("[data-testid^=template-]");
 const t0 = await ap.locator("[data-testid^=template-]").count();
 await ap.click("text=Load standard templates");
 await ap.waitForSelector("text=/Added|already here/");
+await ap.waitForTimeout(1500); // the list reloads right after the message appears
 const t1 = await ap.locator("[data-testid^=template-]").count();
 const firstMsg = await ap.locator(".ad-badge.ok").first().innerText();
 const present = await ap.evaluate(() => ["Welcome","Welcome Back","Happy Birthday","Happy Anniversary","Congratulations","Event Welcome","Warm Welcome","Good Morning","Checkout Reminder","Thank You","Merry Christmas","Happy New Year","Independence Day","Happy Easter","Eid Mubarak","Valentine's Day"].filter((t) => [...document.querySelectorAll("[data-testid^=template-] b")].some((b) => b.textContent === t)).length);
