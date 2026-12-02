@@ -8,6 +8,7 @@
  */
 
 import { localParts } from "@/lib/hotel-time";
+import { safeReload } from "./reload";
 
 const NIGHTLY_KEY = "westbrook.lastNightlyReload";
 export const STALL_MS = 30_000;
@@ -44,7 +45,7 @@ export function startWatchdog(getTimezone: () => string): () => void {
       document.visibilityState === "visible" &&
       isStalled(lastFrameAt, performance.now())
     ) {
-      window.location.reload();
+      void safeReload();
       return;
     }
     // Nightly reload at 04:00 hotel time, at most once per 20 hours.
@@ -52,8 +53,11 @@ export function startWatchdog(getTimezone: () => string): () => void {
       const { hour } = localParts(Date.now(), getTimezone());
       const last = Number(localStorage.getItem(NIGHTLY_KEY) ?? 0);
       if (shouldNightlyReload(hour, last, Date.now())) {
-        localStorage.setItem(NIGHTLY_KEY, String(Date.now()));
-        window.location.reload();
+        // Only mark it done if the reload really happened; offline with no
+        // saved copy it is skipped and retried on the next tick.
+        void safeReload().then((did) => {
+          if (did) localStorage.setItem(NIGHTLY_KEY, String(Date.now()));
+        });
       }
     } catch {
       // timezone hiccup — skip this tick

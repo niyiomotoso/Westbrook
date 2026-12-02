@@ -7,10 +7,21 @@
  */
 
 import { boundaryAtOrAfter } from "@/lib/loop-math";
+import { safeReload } from "./reload";
 
 let registered = false;
 
+/** Ask the browser not to clear the photo cache. A refusal is silent. */
+export function requestPersistentStorage() {
+  try {
+    void navigator.storage?.persist?.()?.catch(() => {});
+  } catch {
+    // unsupported — nothing visible, nothing to do
+  }
+}
+
 export function registerPlayerSw() {
+  requestPersistentStorage();
   if (registered || typeof navigator === "undefined") return;
   if (!("serviceWorker" in navigator)) return;
   if (process.env.NODE_ENV === "development") return;
@@ -18,8 +29,6 @@ export function registerPlayerSw() {
   navigator.serviceWorker.register("/sw.js").catch(() => {
     registered = false;
   });
-  // Installed PWAs get storage persistence auto-granted; asking is free.
-  navigator.storage?.persist?.().catch(() => {});
 }
 
 let updateScheduled = false;
@@ -52,7 +61,7 @@ export function scheduleUpdateReload(
     const t = now();
     const boundary = boundaryAtOrAfter(t + 500, epoch);
     const delay = Math.max(0, boundary - t);
-    setTimeout(() => window.location.reload(), delay);
+    setTimeout(() => void safeReload(), delay);
   };
 
   if (!("serviceWorker" in navigator) || !navigator.serviceWorker.controller) {

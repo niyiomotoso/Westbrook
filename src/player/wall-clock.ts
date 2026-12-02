@@ -31,24 +31,35 @@ export function useWallClock(): WallClock {
     const clock = new CorrectedClock();
     clockRef.current = clock;
 
+    // Seed from the last saved offset immediately, so an offline (or slow)
+    // boot starts the loop on the steady timer at once instead of waiting
+    // out failed time calls. The first good sync then replaces it.
+    const persisted = loadPersistedOffset();
+    if (persisted) {
+      clock.snap(persisted.dateOffset + Date.now() - performance.now());
+    }
+
+    // A seeded offset is a guess until a real sync confirms it; the first
+    // good sync snaps straight to the server's time (as before), later ones
+    // slew or wait for a boundary.
+    let confirmed = false;
+
     async function sync(first: boolean) {
       try {
         const samples = await collectSamples();
         const est = combineSamples(samples);
-        if (first || !clock.ready) {
+        if (!confirmed || !clock.ready) {
           clock.snap(est.perfOffset);
+          confirmed = true;
         } else if (clock.apply(est.perfOffset) === "snap-requested") {
           pendingSnapRef.current = est.perfOffset;
         }
         saveOffset(est);
       } catch {
         if (first && !clock.ready) {
-          const persisted = loadPersistedOffset();
-          // Offline boot: best-effort on the device RTC (R11's exception),
-          // re-anchored at the first successful sync.
-          clock.snap(
-            (persisted?.dateOffset ?? 0) + Date.now() - performance.now(),
-          );
+          // Offline boot with nothing saved: device clock, re-anchored at
+          // the first successful sync.
+          clock.snap(Date.now() - performance.now());
         }
       }
     }
@@ -59,7 +70,11 @@ export function useWallClock(): WallClock {
       if (document.visibilityState === "visible") void sync(false);
     };
     document.addEventListener("visibilitychange", onVisible);
+    // The internet came back: resync at once so the loop rejoins the right slide.
+    const onOnline = () => void sync(false);
+    window.addEventListener("online", onOnline);
     return () => {
+      window.removeEventListener("online", onOnline);
       clearInterval(resync);
       document.removeEventListener("visibilitychange", onVisible);
     };

@@ -131,6 +131,16 @@ export class CorrectedClock {
 
 type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
+/** AbortSignal.timeout is missing on older WebViews; this works everywhere. */
+function timeoutSignal(ms: number): AbortSignal {
+  const c = new AbortController();
+  setTimeout(() => c.abort(), ms);
+  return c.signal;
+}
+
+/** Give up after this many failures in a row: offline must not stall 5 x 5s. */
+export const MAX_CONSECUTIVE_FAILURES = 2;
+
 /** Collect SAMPLE_COUNT samples against /api/time. Throws if all fail. */
 export async function collectSamples(
   fetchFn: FetchLike = fetch,
@@ -139,21 +149,31 @@ export async function collectSamples(
   dateNow: () => number = () => Date.now(),
 ): Promise<TimeSample[]> {
   const samples: TimeSample[] = [];
+  let failures = 0;
   for (let i = 0; i < count; i++) {
+    if (failures >= MAX_CONSECUTIVE_FAILURES) break;
     try {
       const sentAt = perfNow();
       const res = await fetchFn("/api/time", {
         cache: "no-store",
-        signal: AbortSignal.timeout(5000),
+        signal: timeoutSignal(5000),
       });
       const receivedAt = perfNow();
       const clientDateNow = dateNow();
-      if (!res.ok) continue;
+      if (!res.ok) {
+        failures++;
+        continue;
+      }
       const body = (await res.json()) as { now: number };
-      if (typeof body.now !== "number") continue;
+      if (typeof body.now !== "number") {
+        failures++;
+        continue;
+      }
+      failures = 0;
       samples.push({ sentAt, receivedAt, serverNow: body.now, clientDateNow });
     } catch {
-      // network error on this sample — keep going with the rest
+      // network error on this sample — two in a row and we stop trying
+      failures++;
     }
   }
   if (samples.length === 0) throw new Error("time sync failed: no samples");
