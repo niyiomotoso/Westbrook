@@ -1,8 +1,10 @@
 import { and, asc, desc, eq, gt } from "drizzle-orm";
 import { messages, templates } from "@/db/schema";
+import { zonedLocalToEpoch } from "@/lib/hotel-time";
+import { parseTemplateInput } from "@/lib/template-logic";
 import { clampDurationMs, needsGuestName, overlaps, paddedWindow } from "@/lib/message-logic";
 import { requireSession } from "@/server/auth-guard";
-import { SCHEDULE_MIN_LEAD_MS } from "@/server/content";
+import { SCHEDULE_MIN_LEAD_MS, readSettings } from "@/server/content";
 import { getDb, getEnv } from "@/server/db";
 import { PHOTO_MAX_BYTES, hashedKey, putMedia, validateMediaBytes } from "@/server/media";
 
@@ -24,7 +26,8 @@ export async function GET() {
       .limit(20)
       .all(),
   ]);
-  return Response.json({ templates: tpl, messages: msgs, now: Date.now() });
+  const { timezone } = await readSettings(db);
+  return Response.json({ templates: tpl, messages: msgs, now: Date.now(), timezone });
 }
 
 /**
@@ -45,6 +48,8 @@ export async function POST(request: Request) {
     name?: unknown;
     body?: unknown;
     startAt?: unknown;
+    /** "YYYY-MM-DDTHH:mm" typed as hotel wall-clock time (preferred). */
+    startLocal?: unknown;
     durationS?: unknown;
     imageBase64?: unknown;
   };
@@ -69,7 +74,20 @@ export async function POST(request: Request) {
 
   const now = Date.now();
   let startAt: number;
-  if (body.startAt === null || body.startAt === undefined) {
+  if (typeof body.startLocal === "string" && body.startLocal) {
+    // The reception phone's own time zone must not matter: the typed time is
+    // the hotel's wall-clock time, converted with the hotel zone setting.
+    const { timezone } = await readSettings(db);
+    const converted = zonedLocalToEpoch(body.startLocal, timezone);
+    if (converted === null) return new Response("bad start time", { status: 400 });
+    startAt = converted;
+    if (startAt - now < SCHEDULE_MIN_LEAD_MS) {
+      return new Response(
+        "a scheduled message needs at least 30 seconds of lead time",
+        { status: 400 },
+      );
+    }
+  } else if (body.startAt === null || body.startAt === undefined) {
     startAt = now + POST_NOW_LEAD_MS;
   } else {
     startAt = Number(body.startAt);
@@ -194,15 +212,12 @@ export async function PUT(request: Request) {
   } catch {
     return new Response("bad request", { status: 400 });
   }
-  const kicker = typeof body.kicker === "string" ? body.kicker.trim().slice(0, 40) : "";
-  const text = typeof body.body === "string" ? body.body.trim().slice(0, 300) : "";
-  if (!kicker || !text) {
-    return new Response("kicker and body are required", { status: 400 });
-  }
+  const parsed = parseTemplateInput(body);
+  if ("error" in parsed) return new Response(parsed.error, { status: 400 });
   await db.insert(templates).values({
     id: crypto.randomUUID(),
-    kicker,
-    body: text,
+    kicker: parsed.kicker,
+    body: parsed.body,
     createdAt: Date.now(),
   });
   return new Response(null, { status: 201 });

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { resizeForWall } from "@/lib/client-resize";
+import { formatInZone, zoneLabel } from "@/lib/hotel-time";
 
 interface Template {
   id: string;
@@ -32,12 +33,23 @@ export default function MessagesPage() {
   const [ok, setOk] = useState<string | null>(null);
   const [newTplKicker, setNewTplKicker] = useState("");
   const [newTplBody, setNewTplBody] = useState("");
+  const [timezone, setTimezone] = useState("Africa/Lagos");
+  // Template edit / delete (one at a time; delete asks first).
+  const [editId, setEditId] = useState<string | null>(null);
+  const [editKicker, setEditKicker] = useState("");
+  const [editBody, setEditBody] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const reload = useCallback(async () => {
     const res = await fetch("/api/admin/messages");
     if (res.ok) {
-      const d = (await res.json()) as { templates: Template[]; messages: Msg[] };
+      const d = (await res.json()) as {
+        templates: Template[];
+        messages: Msg[];
+        timezone?: string;
+      };
+      if (d.timezone) setTimezone(d.timezone);
       setTemplates(d.templates);
       setMsgs(d.messages);
     }
@@ -74,7 +86,9 @@ export default function MessagesPage() {
         name,
         body,
         durationS,
-        startAt: when ? new Date(when).getTime() : null,
+        // Typed time is the hotel's wall-clock time; the server converts it
+        // with the hotel zone setting (the phone's own zone is ignored).
+        startLocal: when || undefined,
         imageBase64,
       }),
     });
@@ -85,7 +99,7 @@ export default function MessagesPage() {
     const d = (await res.json()) as { startAt: number };
     setOk(
       when
-        ? `Scheduled for ${new Date(d.startAt).toLocaleString()}.`
+        ? `Scheduled for ${formatInZone(d.startAt, timezone)} (${zoneLabel(timezone, d.startAt)}).`
         : `Going up on all three screens in ~30 seconds.`,
     );
     setName("");
@@ -110,6 +124,33 @@ export default function MessagesPage() {
     await reload();
   }
 
+  async function saveTemplateEdit() {
+    if (!editId) return;
+    setError(null);
+    const res = await fetch(`/api/admin/templates/${editId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kicker: editKicker, body: editBody }),
+    });
+    if (!res.ok) {
+      setError(await res.text());
+      return;
+    }
+    setEditId(null);
+    await reload();
+  }
+
+  async function deleteTemplate(id: string) {
+    setError(null);
+    const res = await fetch(`/api/admin/templates/${id}`, { method: "DELETE" });
+    if (!res.ok && res.status !== 404) {
+      setError(await res.text());
+      return;
+    }
+    setConfirmDeleteId(null);
+    await reload();
+  }
+
   const now = Date.now();
 
   return (
@@ -118,17 +159,89 @@ export default function MessagesPage() {
 
       <section className="ad-section">
         <h2>Templates</h2>
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          {templates.map((t) => (
-            <button
-              key={t.id}
-              className="ad-btn secondary small"
-              onClick={() => pickTemplate(t)}
-            >
-              {t.kicker}
-            </button>
-          ))}
-        </div>
+        {templates.map((t) => (
+          <div className="ad-row" key={t.id} data-testid={`template-${t.id}`}>
+            {editId === t.id ? (
+              <div className="grow">
+                <input
+                  className="ad-input"
+                  aria-label="Template heading"
+                  value={editKicker}
+                  onChange={(e) => setEditKicker(e.target.value)}
+                />
+                <textarea
+                  className="ad-textarea"
+                  aria-label="Template text"
+                  rows={3}
+                  value={editBody}
+                  onChange={(e) => setEditBody(e.target.value)}
+                />
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button
+                    className="ad-btn small"
+                    onClick={saveTemplateEdit}
+                    disabled={!editKicker.trim() || !editBody.trim()}
+                  >
+                    Save
+                  </button>
+                  <button
+                    className="ad-btn secondary small"
+                    onClick={() => setEditId(null)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : confirmDeleteId === t.id ? (
+              <div className="grow">
+                <b>Delete this template?</b>
+                <span className="sub">{t.kicker}</span>
+                <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+                  <button
+                    className="ad-btn danger small"
+                    onClick={() => deleteTemplate(t.id)}
+                  >
+                    Yes, delete
+                  </button>
+                  <button
+                    className="ad-btn secondary small"
+                    onClick={() => setConfirmDeleteId(null)}
+                  >
+                    Keep it
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <button
+                  className="ad-btn secondary small grow"
+                  onClick={() => pickTemplate(t)}
+                >
+                  {t.kicker}
+                </button>
+                <button
+                  className="ad-btn secondary small"
+                  onClick={() => {
+                    setEditId(t.id);
+                    setEditKicker(t.kicker);
+                    setEditBody(t.body);
+                  }}
+                >
+                  Edit
+                </button>
+                <button
+                  className="ad-btn danger small"
+                  onClick={() => setConfirmDeleteId(t.id)}
+                >
+                  Delete
+                </button>
+              </>
+            )}
+          </div>
+        ))}
+        {templates.length === 0 && (
+          <div className="ad-note">No templates. Write one at the bottom.</div>
+        )}
       </section>
 
       <section className="ad-section">
@@ -179,20 +292,23 @@ export default function MessagesPage() {
           />
         </label>
         <label className="ad-label" htmlFor="msg-duration">
-          Shows for {durationS} seconds
+          Shows for{" "}
+          {durationS >= 60
+            ? `${Math.floor(durationS / 60)} min${durationS % 60 ? ` ${durationS % 60} s` : ""}`
+            : `${durationS} seconds`}
           <input
             id="msg-duration"
             className="ad-input"
             type="range"
             min={8}
-            max={30}
+            max={120}
             value={durationS}
             onChange={(e) => setDurationS(Number(e.target.value))}
           />
         </label>
         <label className="ad-label" htmlFor="msg-when">
-          Show from (leave empty to post now — time is in this device&rsquo;s
-          clock)
+          Show from (leave empty to post now). Time is hotel time:{" "}
+          <b>{zoneLabel(timezone)}</b>
           <input
             id="msg-when"
             className="ad-input"
@@ -229,7 +345,7 @@ export default function MessagesPage() {
                   </span>
                 </b>
                 <span className="sub">
-                  {new Date(m.startAt).toLocaleString()} ·{" "}
+                  {formatInZone(m.startAt, timezone)} ({zoneLabel(timezone, m.startAt)}) ·{" "}
                   {Math.round(m.durationMs / 1000)}s
                 </span>
               </div>
