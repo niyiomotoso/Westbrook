@@ -270,7 +270,7 @@ await ap.waitForSelector("[data-testid^=template-]");
 const before = await ap.locator("[data-testid^=template-]").count();
 const first = ap.locator("[data-testid^=template-]").first();
 await first.getByText("Edit", { exact: true }).click();
-await ap.fill("[aria-label='Template heading']", "Edited heading");
+await ap.fill("[aria-label='Template title']", "Edited heading");
 await ap.click("text=Save");
 await ap.waitForSelector("text=Edited heading");
 pass("starter template edited");

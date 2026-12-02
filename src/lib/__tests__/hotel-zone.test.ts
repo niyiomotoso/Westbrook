@@ -81,13 +81,13 @@ describe("template input", () => {
     const r = parseTemplateInput({ kicker: "k".repeat(99), body: "b".repeat(999) });
     expect("error" in r).toBe(false);
     if (!("error" in r)) {
-      expect(r.kicker.length).toBe(40);
+      expect(r.kicker.length).toBe(24);
       expect(r.body.length).toBe(300);
     }
   });
   it("rejects empty or non-text", () => {
-    expect("error" in parseTemplateInput({ kicker: "", body: "x" })).toBe(true);
-    expect("error" in parseTemplateInput({ kicker: "x", body: 5 })).toBe(true);
+    expect("error" in parseTemplateInput({ kicker: "", body: "" })).toBe(true);
+    expect("error" in parseTemplateInput({ kicker: 5, body: 5 })).toBe(true);
     expect("error" in parseTemplateInput({})).toBe(true);
   });
 });

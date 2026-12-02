@@ -20,11 +20,15 @@ export async function PATCH(
   } catch {
     return new Response("bad request", { status: 400 });
   }
-  const parsed = parseTemplateInput(raw);
-  if ("error" in parsed) return new Response(parsed.error, { status: 400 });
   const db = getDb();
   const existing = await db.select().from(templates).where(eq(templates.id, id)).get();
   if (!existing) return new Response("not found", { status: 404 });
+  // Older templates may be longer than today's limits: never cut them.
+  const parsed = parseTemplateInput(raw, {
+    titleLen: existing.kicker.length,
+    bodyLen: existing.body.length,
+  });
+  if ("error" in parsed) return new Response(parsed.error, { status: 400 });
   await db.update(templates).set(parsed).where(eq(templates.id, id));
   return new Response(null, { status: 204 });
 }

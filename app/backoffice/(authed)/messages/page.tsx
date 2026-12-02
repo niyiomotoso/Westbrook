@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { resizeForWall } from "@/lib/client-resize";
 import { formatInZone, zoneLabel } from "@/lib/hotel-time";
+import { STANDARD_TEMPLATES, templatePreview } from "@/lib/standard-templates";
 import {
   BODY_MAX,
   PICTURE_LINE_MAX,
@@ -47,6 +48,7 @@ export default function MessagesPage() {
   const [editId, setEditId] = useState<string | null>(null);
   const [editKicker, setEditKicker] = useState("");
   const [editBody, setEditBody] = useState("");
+  const [stdMsg, setStdMsg] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -136,6 +138,23 @@ export default function MessagesPage() {
     await reload();
   }
 
+  async function loadStandard() {
+    setError(null);
+    setStdMsg(null);
+    const res = await fetch("/api/admin/templates/standard", { method: "POST" });
+    if (!res.ok) {
+      setError(await res.text());
+      return;
+    }
+    const d = (await res.json()) as { added: number; skipped: number };
+    setStdMsg(
+      d.added === 0
+        ? `All ${STANDARD_TEMPLATES.length} standard templates are already here.`
+        : `Added ${d.added}, skipped ${d.skipped} already saved.`,
+    );
+    await reload();
+  }
+
   async function saveTemplateEdit() {
     if (!editId) return;
     setError(null);
@@ -177,7 +196,8 @@ export default function MessagesPage() {
               <div className="grow">
                 <input
                   className="ad-input"
-                  aria-label="Template heading"
+                  aria-label="Template title"
+                  maxLength={Math.max(TITLE_MAX, editKicker.length)}
                   value={editKicker}
                   onChange={(e) => setEditKicker(e.target.value)}
                 />
@@ -192,7 +212,7 @@ export default function MessagesPage() {
                   <button
                     className="ad-btn small"
                     onClick={saveTemplateEdit}
-                    disabled={!editKicker.trim() || !editBody.trim()}
+                    disabled={!editKicker.trim() && !editBody.trim()}
                   >
                     Save
                   </button>
@@ -227,9 +247,13 @@ export default function MessagesPage() {
               <>
                 <button
                   className="ad-btn secondary small grow"
+                  style={{ textAlign: "left" }}
                   onClick={() => pickTemplate(t)}
                 >
-                  {t.kicker}
+                  <b>{t.kicker || "(no title)"}</b>
+                  <span className="sub" style={{ display: "block", fontWeight: 400 }}>
+                    {templatePreview(t.body)}
+                  </span>
                 </button>
                 <button
                   className="ad-btn secondary small"
@@ -252,8 +276,12 @@ export default function MessagesPage() {
           </div>
         ))}
         {templates.length === 0 && (
-          <div className="ad-note">No templates. Write one at the bottom.</div>
+          <div className="ad-note">No templates. Write one at the bottom, or load the standard ones.</div>
         )}
+        <button className="ad-btn secondary small" style={{ marginTop: 8 }} onClick={loadStandard}>
+          Load standard templates
+        </button>
+        {stdMsg && <div className="ad-badge ok" style={{ marginTop: 6 }}>{stdMsg}</div>}
       </section>
 
       <section className="ad-section">
@@ -435,16 +463,17 @@ export default function MessagesPage() {
       <section className="ad-section">
         <h2>Write a new template</h2>
         <label className="ad-label" htmlFor="tpl-kicker">
-          Heading
+          Title (up to {TITLE_MAX} characters)
           <input
             id="tpl-kicker"
             className="ad-input"
+            maxLength={TITLE_MAX}
             value={newTplKicker}
             onChange={(e) => setNewTplKicker(e.target.value)}
           />
         </label>
         <label className="ad-label" htmlFor="tpl-body">
-          Body (use {"{name}"} where the guest&rsquo;s name goes)
+          Message (the name is typed each time; {"{name}"} drops it in)
           <textarea
             id="tpl-body"
             className="ad-textarea"
@@ -456,7 +485,7 @@ export default function MessagesPage() {
         <button
           className="ad-btn secondary"
           onClick={saveTemplate}
-          disabled={!newTplKicker || !newTplBody}
+          disabled={!newTplKicker.trim() && !newTplBody.trim()}
         >
           Save template
         </button>
