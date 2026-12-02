@@ -59,11 +59,11 @@ export function overlaps(
 }
 
 export const MIN_DURATION_MS = 8_000;
-export const MAX_DURATION_MS = 30_000;
+export const MAX_DURATION_MS = 120_000;
 /** Back-to-back windows starve the second message's poll lead. */
 export const WINDOW_GAP_MS = 45_000;
 
-/** R22: duration clamped to 8–30s; invalid input falls back to 12s. */
+/** R22 (changed): duration clamped to 8–120s; invalid input falls back to 12s. */
 export function clampDurationMs(seconds: unknown): number {
   const n = Number(seconds ?? 12);
   const safe = Number.isFinite(n) ? n : 12;

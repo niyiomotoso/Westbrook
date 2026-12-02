@@ -9,13 +9,13 @@ import {
   paddedWindow,
 } from "../message-logic";
 
-describe("clampDurationMs (R22: 8-30s)", () => {
+describe("clampDurationMs (R22: 8-120s)", () => {
   it("clamps the boundaries and passes the range through", () => {
     expect(clampDurationMs(12)).toBe(12_000);
     expect(clampDurationMs(8)).toBe(MIN_DURATION_MS);
     expect(clampDurationMs(7)).toBe(MIN_DURATION_MS);
-    expect(clampDurationMs(30)).toBe(MAX_DURATION_MS);
-    expect(clampDurationMs(31)).toBe(MAX_DURATION_MS);
+    expect(clampDurationMs(30)).toBe(30_000);
+    expect(clampDurationMs(121)).toBe(MAX_DURATION_MS);
     expect(clampDurationMs(0)).toBe(MIN_DURATION_MS);
   });
 
