@@ -13,6 +13,7 @@ import { SeasonDecor } from "@/player/overlays/SeasonDecor";
 import { TimeCard } from "@/player/overlays/TimeCard";
 import { sampleSnapshot } from "@/player/fixtures/sample-content";
 import { buildActiveSlides } from "@/lib/active-slides";
+import { greetingFor } from "@/lib/greeting";
 import type { Season } from "@/lib/season";
 
 const slides = buildActiveSlides(sampleSnapshot);
@@ -24,12 +25,14 @@ function Box({
   season = "none",
   theme,
   overlay,
+  greeting = "Good evening",
   children,
 }: {
   label: string;
   season?: Season;
   theme?: string;
   overlay?: "left" | "right";
+  greeting?: string;
   children: React.ReactNode;
 }) {
   const cls = theme ?? (season === "none" ? "night" : season);
@@ -44,7 +47,7 @@ function Box({
           <LeftOverlay
             hotelName={sampleSnapshot.settings.hotelName}
             logoUrl={null}
-            greeting="Good evening"
+            greeting={greeting}
           />
         )}
         {overlay === "right" && (
@@ -108,6 +111,20 @@ export default function GalleryPage() {
       <Box label="xmas-room" season="xmas">
         {layer(1, "xmas")}
       </Box>
+      {/* Every greeting text on the left overlay, to check one-line fit. */}
+      {(
+        [
+          ["greeting-morning", "none", greetingFor(8, "none")],
+          ["greeting-afternoon", "none", greetingFor(13, "none")],
+          ["greeting-evening", "none", greetingFor(20, "none")],
+          ["greeting-xmas", "xmas", greetingFor(8, "xmas")],
+          ["greeting-indep", "indep", greetingFor(8, "indep")],
+        ] as const
+      ).map(([label, season, text]) => (
+        <Box key={label} label={label} season={season} overlay="left" greeting={text}>
+          {layer(4, season)}
+        </Box>
+      ))}
       <Box label="indep-welcome" season="indep">
         {layer(0, "indep")}
       </Box>
