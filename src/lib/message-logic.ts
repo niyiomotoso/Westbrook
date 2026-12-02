@@ -72,11 +72,6 @@ export function clampDurationMs(seconds: unknown): number {
   );
 }
 
-/** A {name} template posted without a name renders a dangling comma. */
-export function needsGuestName(text: string, name: string): boolean {
-  return text.includes("{name}") && !name;
-}
-
 /** The padded window used for overlap checks (gap on both sides). */
 export function paddedWindow(startAt: number, durationMs: number): MessageWindow {
   return {

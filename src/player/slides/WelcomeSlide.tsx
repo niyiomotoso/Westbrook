@@ -4,13 +4,15 @@ import { Mono } from "./parts";
 export function WelcomeSlide({
   hotelName,
   logoUrl,
+  clearTimeCard = false,
 }: {
   hotelName: string;
   logoUrl: string | null;
+  clearTimeCard?: boolean;
 }) {
   const upper = hotelName.toUpperCase();
   return (
-    <div className="brandpg">
+    <div className={`brandpg welcomepg${clearTimeCard ? " clear-ovt" : ""}`}>
       <Mono className="bmono" logoUrl={logoUrl} letter={upper.charAt(0)} />
       <div className="bname2">{upper}</div>
       <div className="bhotel">HOTEL</div>

@@ -4,7 +4,6 @@ import {
   MIN_DURATION_MS,
   WINDOW_GAP_MS,
   clampDurationMs,
-  needsGuestName,
   overlaps,
   paddedWindow,
 } from "../message-logic";
@@ -23,14 +22,6 @@ describe("clampDurationMs (R22: 8-120s)", () => {
     expect(clampDurationMs(undefined)).toBe(12_000);
     expect(clampDurationMs("abc")).toBe(12_000);
     expect(clampDurationMs(NaN)).toBe(12_000);
-  });
-});
-
-describe("needsGuestName", () => {
-  it("requires a name only when the template uses {name}", () => {
-    expect(needsGuestName("Welcome back, {name}.", "")).toBe(true);
-    expect(needsGuestName("Welcome back, {name}.", "Mr Okafor")).toBe(false);
-    expect(needsGuestName("Happy holidays to all our guests.", "")).toBe(false);
   });
 });
 

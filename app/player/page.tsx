@@ -76,12 +76,12 @@ function PlayerInner({ addressPosition }: { addressPosition: 0 | 1 | 2 | null })
       ...polled,
       message: {
         id: "demo",
-        kicker: "Welcome back",
-        name: msgParam === "plain" ? "Mrs Bello" : "Mr Okafor",
+        kicker: msgParam === "plain" ? "Welcome Back" : "Happy Birthday",
+        name: msgParam === "plain" ? "Mrs Bello" : "",
         body:
           msgParam === "plain"
             ? "Everyone at WestBrook wishes you a wonderful day."
-            : "It is a pleasure to have you with us again.",
+            : "Mr Okafor, we hope you have a lovely day.",
         imageUrl: msgParam === "pic" ? "/fixtures/suite.svg" : null,
         startAt: Date.now() + 4000,
         durationMs: 12000,
@@ -178,6 +178,7 @@ function PlayerView({
             season={engine.season}
             snapshot={snapshot}
             opacity={1}
+            clearTimeCard={position === 2}
           />
           {/* Incoming layer stays mounted at opacity 0 — no unmount/remount
               churn each slot, and the next slide's DOM is always warm
@@ -190,6 +191,7 @@ function PlayerView({
             season={engine.season}
             snapshot={snapshot}
             opacity={engine.incomingOpacity}
+            clearTimeCard={position === 2}
           />
           {showLeftOverlay && (
             <LeftOverlay

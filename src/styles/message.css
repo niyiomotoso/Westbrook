@@ -1,0 +1,37 @@
+/* Message pages (job 2, change A). Design box is 270x480; tops are px from the
+   top of that box. Welcome also moves up (logo centre ~25%). */
+
+/* ---- Message (no picture): logo ~25%, title ~36%, name ~47%, divider ~52%, text ~57-85% ---- */
+.brandpg.msgpg{justify-content:flex-start;padding:85px 18px 0;gap:0}
+.msgpg .bmono{margin-bottom:0;flex:none}
+.msgpg .mtitle{margin-top:3px;min-height:44px;display:flex;align-items:center;justify-content:center;width:100%;font-family:var(--display);font-weight:600;font-size:22px;line-height:1;text-wrap:balance;overflow-wrap:anywhere}
+.msgpg .mname{font-family:var(--display);font-weight:600;line-height:1;width:100%;text-wrap:balance;overflow-wrap:anywhere;margin-top:2px}
+.msgpg .mname.n1{font-size:46px}
+.msgpg .mname.n2{font-size:38px}
+.msgpg .mname.n3{font-size:30px}
+.msgpg .mname.n4{font-size:26px}
+.msgpg .bline{margin:5px 0 0}
+.msgpg .mbody{margin-top:16px;width:100%;max-height:135px;overflow:hidden;line-height:1.28;overflow-wrap:anywhere}
+.msgpg .mbody.s1{font-size:17px}
+.msgpg .mbody.s2{font-size:14px}
+.msgpg .mbody.s3{font-size:12px;line-height:1.25}
+.brandpg.dark.msgpg .bline{background:#e6c06f}
+
+/* ---- Picture message: photo = top 72%, dark green caption below ---- */
+.picmsg{position:absolute;inset:0;background:#10302a;overflow:hidden}
+.picmsg .pphoto{position:absolute;left:0;right:0;top:0;height:345.6px;overflow:hidden}
+.picmsg.full .pphoto{height:100%}
+.picmsg .pphoto .photo{position:absolute;inset:0}
+.picmsg .tint{z-index:1}
+.picmsg .pcap{position:absolute;left:0;right:0;top:345.6px;bottom:0;background:#10302a;text-align:center;padding:0 16px}
+.picmsg .ptitle{position:absolute;left:16px;right:16px;top:48px;transform:translateY(-50%);font-family:var(--display);font-weight:600;color:#e6c06f;font-size:28px;line-height:1.05;text-wrap:balance;overflow-wrap:anywhere}
+.picmsg .ptitle.t2{font-size:23px}
+.picmsg .pline{position:absolute;left:16px;right:16px;top:91.4px;transform:translateY(-50%);color:#f3ede2;font-size:14px;line-height:1.25;overflow-wrap:anywhere;max-height:36px;overflow:hidden}
+.picmsg .pline.l2{font-size:12px}
+
+/* ---- Welcome: logo centre ~25% (104px logo, top 68px) ---- */
+.brandpg.welcomepg{justify-content:flex-start;padding-top:68px}
+/* Right screen: the time card ends at ~86px, so the logo starts at 92px (centre ~30%) */
+.brandpg.welcomepg.clear-ovt{padding-top:92px}
+.picmsg .pline{font-family:var(--body)}
+.picmsg .pline{font-weight:400}

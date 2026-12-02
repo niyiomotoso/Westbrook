@@ -2,7 +2,8 @@ import { and, asc, desc, eq, gt } from "drizzle-orm";
 import { messages, templates } from "@/db/schema";
 import { zonedLocalToEpoch } from "@/lib/hotel-time";
 import { parseTemplateInput } from "@/lib/template-logic";
-import { clampDurationMs, needsGuestName, overlaps, paddedWindow } from "@/lib/message-logic";
+import { cleanNewMessage } from "@/lib/message-content";
+import { clampDurationMs, overlaps, paddedWindow } from "@/lib/message-logic";
 import { requireSession } from "@/server/auth-guard";
 import { SCHEDULE_MIN_LEAD_MS, readSettings } from "@/server/content";
 import { getDb, getEnv } from "@/server/db";
@@ -44,6 +45,10 @@ export async function POST(request: Request) {
   const env = getEnv();
 
   let body: {
+    /** "message" or "picture"; inferred from the picture when absent. */
+    type?: unknown;
+    /** The Title (stored in the kicker column). `kicker` is the older name. */
+    title?: unknown;
     kicker?: unknown;
     name?: unknown;
     body?: unknown;
@@ -59,16 +64,16 @@ export async function POST(request: Request) {
     return new Response("bad request", { status: 400 });
   }
 
-  const kicker = typeof body.kicker === "string" ? body.kicker.trim().slice(0, 40) : "";
-  const name = typeof body.name === "string" ? body.name.trim().slice(0, 60) : "";
-  const text = typeof body.body === "string" ? body.body.trim().slice(0, 300) : "";
-  if (!kicker || !text) {
-    return new Response("kicker and message text are required", { status: 400 });
-  }
-  // {name} templates require a name (plan decision — no dangling commas).
-  if (needsGuestName(text, name)) {
-    return new Response("this message needs the guest's name", { status: 400 });
-  }
+  const hasImage = typeof body.imageBase64 === "string" && body.imageBase64 !== "";
+  const cleaned = cleanNewMessage({
+    type: body.type,
+    title: body.title ?? body.kicker,
+    name: body.name,
+    body: body.body,
+    hasImage,
+  });
+  if (!cleaned.ok) return new Response(cleaned.error, { status: 400 });
+  const { type, title: kicker, name, body: substituted } = cleaned.value;
 
   const durationMs = clampDurationMs(body.durationS);
 
@@ -122,7 +127,7 @@ export async function POST(request: Request) {
   }
 
   let mediaKey: string | null = null;
-  if (typeof body.imageBase64 === "string" && body.imageBase64) {
+  if (type === "picture" && typeof body.imageBase64 === "string" && body.imageBase64) {
     // Size-check BEFORE decoding and survive malformed base64 (review
     // finding: unbounded atob + unhandled 500).
     if (body.imageBase64.length > Math.ceil((PHOTO_MAX_BYTES * 4) / 3) + 4) {
@@ -140,7 +145,6 @@ export async function POST(request: Request) {
     await putMedia(env.MEDIA, mediaKey, bytes);
   }
 
-  const substituted = text.replaceAll("{name}", name || "");
   const id = crypto.randomUUID();
   await db.insert(messages).values({
     id,

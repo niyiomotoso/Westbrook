@@ -3,6 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { resizeForWall } from "@/lib/client-resize";
 import { formatInZone, zoneLabel } from "@/lib/hotel-time";
+import {
+  BODY_MAX,
+  PICTURE_LINE_MAX,
+  TITLE_MAX,
+  substituteName,
+  type MessageType,
+} from "@/lib/message-content";
 
 interface Template {
   id: string;
@@ -24,7 +31,9 @@ interface Msg {
 export default function MessagesPage() {
   const [templates, setTemplates] = useState<Template[]>([]);
   const [msgs, setMsgs] = useState<Msg[]>([]);
-  const [kicker, setKicker] = useState("");
+  const [type, setType] = useState<MessageType>("message");
+  const [hasFile, setHasFile] = useState(false);
+  const [kicker, setKicker] = useState(""); // the Title
   const [name, setName] = useState("");
   const [body, setBody] = useState("");
   const [durationS, setDurationS] = useState(12);
@@ -60,18 +69,19 @@ export default function MessagesPage() {
   }, [reload]);
 
   function pickTemplate(t: Template) {
+    setType("message");
     setKicker(t.kicker);
     setBody(t.body);
   }
 
-  const preview = body.replaceAll("{name}", name || "…");
+  const preview = substituteName(body, name);
 
   async function post() {
     setError(null);
     setOk(null);
     let imageBase64: string | undefined;
     const file = fileRef.current?.files?.[0];
-    if (file) {
+    if (type === "picture" && file) {
       const resized = await resizeForWall(file);
       const buf = new Uint8Array(await resized.blob.arrayBuffer());
       let bin = "";
@@ -82,8 +92,9 @@ export default function MessagesPage() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        kicker,
-        name,
+        type,
+        title: kicker,
+        name: type === "picture" ? "" : name,
         body,
         durationS,
         // Typed time is the hotel's wall-clock time; the server converts it
@@ -104,6 +115,7 @@ export default function MessagesPage() {
     );
     setName("");
     setWhen("");
+    setHasFile(false);
     if (fileRef.current) fileRef.current.value = "";
     await reload();
   }
@@ -246,51 +258,96 @@ export default function MessagesPage() {
 
       <section className="ad-section">
         <h2>Post a message</h2>
+        <div role="radiogroup" aria-label="Message type" style={{ display: "flex", gap: 6, marginBottom: 8 }}>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={type === "message"}
+            className={`ad-btn small ${type === "message" ? "" : "secondary"}`}
+            onClick={() => setType("message")}
+          >
+            Message
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={type === "picture"}
+            className={`ad-btn small ${type === "picture" ? "" : "secondary"}`}
+            onClick={() => setType("picture")}
+          >
+            Picture message
+          </button>
+        </div>
         <label className="ad-label" htmlFor="msg-kicker">
-          Heading (kicker)
+          Title (up to {TITLE_MAX} characters{type === "picture" ? ", optional" : ""})
           <input
             id="msg-kicker"
             className="ad-input"
+            maxLength={TITLE_MAX}
+            placeholder="Happy Birthday"
             value={kicker}
             onChange={(e) => setKicker(e.target.value)}
           />
         </label>
-        <label className="ad-label" htmlFor="msg-name">
-          Visitor name or names
-          <input
-            id="msg-name"
-            className="ad-input"
-            placeholder="Mr Okafor · Mr and Mrs Eze"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </label>
-        <label className="ad-label" htmlFor="msg-body">
-          Message (editable — {"{name}"} drops the name in)
-          <textarea
-            id="msg-body"
-            className="ad-textarea"
-            rows={3}
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
-          />
-        </label>
-        {body && (
-          <div className="ad-note">
-            Preview: <b style={{ color: "var(--ad-ink)" }}>{kicker}</b> —{" "}
-            {name || "…"} — {preview}
-          </div>
+        {type === "message" ? (
+          <>
+            <label className="ad-label" htmlFor="msg-name">
+              Name (optional)
+              <input
+                id="msg-name"
+                className="ad-input"
+                placeholder="Mr Okafor · Mr and Mrs Eze"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </label>
+            <label className="ad-label" htmlFor="msg-body">
+              Message ({"{name}"} drops the name in)
+              <textarea
+                id="msg-body"
+                className="ad-textarea"
+                rows={3}
+                maxLength={BODY_MAX}
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+              />
+            </label>
+            {(kicker || body) && (
+              <div className="ad-note">
+                Preview: <b style={{ color: "var(--ad-ink)" }}>{kicker}</b>
+                {name ? ` — ${name}` : ""} — {preview}
+              </div>
+            )}
+          </>
+        ) : (
+          <>
+            <label className="ad-label" htmlFor="msg-body">
+              One line under the title (up to {PICTURE_LINE_MAX} characters, optional)
+              <input
+                id="msg-body"
+                className="ad-input"
+                maxLength={PICTURE_LINE_MAX}
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+              />
+            </label>
+            <label className="ad-label" htmlFor="msg-image">
+              Picture
+              <input
+                id="msg-image"
+                ref={fileRef}
+                className="ad-input"
+                type="file"
+                accept="image/*"
+                onChange={(e) => setHasFile(!!e.target.files?.length)}
+              />
+            </label>
+            <div className="ad-note">
+              The picture fills the top of the screen. There is no name box here;
+              type a name into the title if you want one.
+            </div>
+          </>
         )}
-        <label className="ad-label" htmlFor="msg-image">
-          Picture (optional)
-          <input
-            id="msg-image"
-            ref={fileRef}
-            className="ad-input"
-            type="file"
-            accept="image/*"
-          />
-        </label>
         <label className="ad-label" htmlFor="msg-duration">
           Shows for{" "}
           {durationS >= 60
@@ -319,7 +376,13 @@ export default function MessagesPage() {
         </label>
         {error && <div className="ad-error">{error}</div>}
         {ok && <div className="ad-badge ok">{ok}</div>}
-        <button className="ad-btn" onClick={post} disabled={!kicker || !body}>
+        <button
+          className="ad-btn"
+          onClick={post}
+          disabled={
+            type === "picture" ? !hasFile : !kicker.trim() && !body.trim()
+          }
+        >
           {when ? "Schedule" : "Post to all screens"}
         </button>
       </section>
