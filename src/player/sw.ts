@@ -2,6 +2,7 @@
 import { defaultCache } from "@serwist/next/worker";
 import type { PrecacheEntry, SerwistGlobalConfig } from "serwist";
 import { CacheFirst, NetworkFirst, NetworkOnly, Serwist } from "serwist";
+import { PAGE_NETWORK_TIMEOUT_SECONDS } from "./page-timeout";
 
 declare global {
   interface WorkerGlobalScope extends SerwistGlobalConfig {
@@ -13,8 +14,8 @@ declare const self: ServiceWorkerGlobalScope;
 
 const pageHandler = new NetworkFirst({
   cacheName: "wall-pages",
-  // Connected-but-no-internet hangs; fall back to the saved copy quickly.
-  networkTimeoutSeconds: 3,
+  // Connected-but-no-internet hangs; fall back to the saved copy after this wait.
+  networkTimeoutSeconds: PAGE_NETWORK_TIMEOUT_SECONDS,
 });
 
 const serwist = new Serwist({
