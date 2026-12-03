@@ -2,6 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { resizeForWall } from "@/lib/client-resize";
+import { formatInZone, zoneLabel } from "@/lib/hotel-time";
+import { STANDARD_TEMPLATES, templatePreview } from "@/lib/standard-templates";
+import {
+  BODY_MAX,
+  PICTURE_LINE_MAX,
+  TITLE_MAX,
+  substituteName,
+  type MessageType,
+} from "@/lib/message-content";
 
 interface Template {
   id: string;
@@ -23,7 +32,9 @@ interface Msg {
 export default function MessagesPage() {
   const [templates, setTemplates] = useState<Template[]>([]);
   const [msgs, setMsgs] = useState<Msg[]>([]);
-  const [kicker, setKicker] = useState("");
+  const [type, setType] = useState<MessageType>("message");
+  const [hasFile, setHasFile] = useState(false);
+  const [kicker, setKicker] = useState(""); // the Title
   const [name, setName] = useState("");
   const [body, setBody] = useState("");
   const [durationS, setDurationS] = useState(12);
@@ -32,12 +43,24 @@ export default function MessagesPage() {
   const [ok, setOk] = useState<string | null>(null);
   const [newTplKicker, setNewTplKicker] = useState("");
   const [newTplBody, setNewTplBody] = useState("");
+  const [timezone, setTimezone] = useState("Africa/Lagos");
+  // Template edit / delete (one at a time; delete asks first).
+  const [editId, setEditId] = useState<string | null>(null);
+  const [editKicker, setEditKicker] = useState("");
+  const [editBody, setEditBody] = useState("");
+  const [stdMsg, setStdMsg] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const reload = useCallback(async () => {
     const res = await fetch("/api/admin/messages");
     if (res.ok) {
-      const d = (await res.json()) as { templates: Template[]; messages: Msg[] };
+      const d = (await res.json()) as {
+        templates: Template[];
+        messages: Msg[];
+        timezone?: string;
+      };
+      if (d.timezone) setTimezone(d.timezone);
       setTemplates(d.templates);
       setMsgs(d.messages);
     }
@@ -48,18 +71,19 @@ export default function MessagesPage() {
   }, [reload]);
 
   function pickTemplate(t: Template) {
+    setType("message");
     setKicker(t.kicker);
     setBody(t.body);
   }
 
-  const preview = body.replaceAll("{name}", name || "…");
+  const preview = substituteName(body, name);
 
   async function post() {
     setError(null);
     setOk(null);
     let imageBase64: string | undefined;
     const file = fileRef.current?.files?.[0];
-    if (file) {
+    if (type === "picture" && file) {
       const resized = await resizeForWall(file);
       const buf = new Uint8Array(await resized.blob.arrayBuffer());
       let bin = "";
@@ -70,11 +94,14 @@ export default function MessagesPage() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        kicker,
-        name,
+        type,
+        title: kicker,
+        name: type === "picture" ? "" : name,
         body,
         durationS,
-        startAt: when ? new Date(when).getTime() : null,
+        // Typed time is the hotel's wall-clock time; the server converts it
+        // with the hotel zone setting (the phone's own zone is ignored).
+        startLocal: when || undefined,
         imageBase64,
       }),
     });
@@ -85,11 +112,12 @@ export default function MessagesPage() {
     const d = (await res.json()) as { startAt: number };
     setOk(
       when
-        ? `Scheduled for ${new Date(d.startAt).toLocaleString()}.`
+        ? `Scheduled for ${formatInZone(d.startAt, timezone)} (${zoneLabel(timezone, d.startAt)}).`
         : `Going up on all three screens in ~30 seconds.`,
     );
     setName("");
     setWhen("");
+    setHasFile(false);
     if (fileRef.current) fileRef.current.value = "";
     await reload();
   }
@@ -110,6 +138,50 @@ export default function MessagesPage() {
     await reload();
   }
 
+  async function loadStandard() {
+    setError(null);
+    setStdMsg(null);
+    const res = await fetch("/api/admin/templates/standard", { method: "POST" });
+    if (!res.ok) {
+      setError(await res.text());
+      return;
+    }
+    const d = (await res.json()) as { added: number; skipped: number };
+    setStdMsg(
+      d.added === 0
+        ? `All ${STANDARD_TEMPLATES.length} standard templates are already here.`
+        : `Added ${d.added}, skipped ${d.skipped} already saved.`,
+    );
+    await reload();
+  }
+
+  async function saveTemplateEdit() {
+    if (!editId) return;
+    setError(null);
+    const res = await fetch(`/api/admin/templates/${editId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kicker: editKicker, body: editBody }),
+    });
+    if (!res.ok) {
+      setError(await res.text());
+      return;
+    }
+    setEditId(null);
+    await reload();
+  }
+
+  async function deleteTemplate(id: string) {
+    setError(null);
+    const res = await fetch(`/api/admin/templates/${id}`, { method: "DELETE" });
+    if (!res.ok && res.status !== 404) {
+      setError(await res.text());
+      return;
+    }
+    setConfirmDeleteId(null);
+    await reload();
+  }
+
   const now = Date.now();
 
   return (
@@ -118,81 +190,210 @@ export default function MessagesPage() {
 
       <section className="ad-section">
         <h2>Templates</h2>
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          {templates.map((t) => (
-            <button
-              key={t.id}
-              className="ad-btn secondary small"
-              onClick={() => pickTemplate(t)}
-            >
-              {t.kicker}
-            </button>
-          ))}
-        </div>
+        {templates.map((t) => (
+          <div className="ad-row" key={t.id} data-testid={`template-${t.id}`}>
+            {editId === t.id ? (
+              <div className="grow">
+                <input
+                  className="ad-input"
+                  aria-label="Template title"
+                  maxLength={Math.max(TITLE_MAX, editKicker.length)}
+                  value={editKicker}
+                  onChange={(e) => setEditKicker(e.target.value)}
+                />
+                <textarea
+                  className="ad-textarea"
+                  aria-label="Template text"
+                  rows={3}
+                  value={editBody}
+                  onChange={(e) => setEditBody(e.target.value)}
+                />
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button
+                    className="ad-btn small"
+                    onClick={saveTemplateEdit}
+                    disabled={!editKicker.trim() && !editBody.trim()}
+                  >
+                    Save
+                  </button>
+                  <button
+                    className="ad-btn secondary small"
+                    onClick={() => setEditId(null)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : confirmDeleteId === t.id ? (
+              <div className="grow">
+                <b>Delete this template?</b>
+                <span className="sub">{t.kicker}</span>
+                <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+                  <button
+                    className="ad-btn danger small"
+                    onClick={() => deleteTemplate(t.id)}
+                  >
+                    Yes, delete
+                  </button>
+                  <button
+                    className="ad-btn secondary small"
+                    onClick={() => setConfirmDeleteId(null)}
+                  >
+                    Keep it
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <button
+                  className="ad-btn secondary small grow"
+                  style={{ textAlign: "left" }}
+                  onClick={() => pickTemplate(t)}
+                >
+                  <b>{t.kicker || "(no title)"}</b>
+                  <span className="sub" style={{ display: "block", fontWeight: 400 }}>
+                    {templatePreview(t.body)}
+                  </span>
+                </button>
+                <button
+                  className="ad-btn secondary small"
+                  onClick={() => {
+                    setEditId(t.id);
+                    setEditKicker(t.kicker);
+                    setEditBody(t.body);
+                  }}
+                >
+                  Edit
+                </button>
+                <button
+                  className="ad-btn danger small"
+                  onClick={() => setConfirmDeleteId(t.id)}
+                >
+                  Delete
+                </button>
+              </>
+            )}
+          </div>
+        ))}
+        {templates.length === 0 && (
+          <div className="ad-note">No templates. Write one at the bottom, or load the standard ones.</div>
+        )}
+        <button className="ad-btn secondary small" style={{ marginTop: 8 }} onClick={loadStandard}>
+          Load standard templates
+        </button>
+        {stdMsg && <div className="ad-badge ok" style={{ marginTop: 6 }}>{stdMsg}</div>}
       </section>
 
       <section className="ad-section">
         <h2>Post a message</h2>
+        <div role="radiogroup" aria-label="Message type" style={{ display: "flex", gap: 6, marginBottom: 8 }}>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={type === "message"}
+            className={`ad-btn small ${type === "message" ? "" : "secondary"}`}
+            onClick={() => setType("message")}
+          >
+            Message
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={type === "picture"}
+            className={`ad-btn small ${type === "picture" ? "" : "secondary"}`}
+            onClick={() => setType("picture")}
+          >
+            Picture message
+          </button>
+        </div>
         <label className="ad-label" htmlFor="msg-kicker">
-          Heading (kicker)
+          Title (up to {TITLE_MAX} characters{type === "picture" ? ", optional" : ""})
           <input
             id="msg-kicker"
             className="ad-input"
+            maxLength={TITLE_MAX}
+            placeholder="Happy Birthday"
             value={kicker}
             onChange={(e) => setKicker(e.target.value)}
           />
         </label>
-        <label className="ad-label" htmlFor="msg-name">
-          Visitor name or names
-          <input
-            id="msg-name"
-            className="ad-input"
-            placeholder="Mr Okafor · Mr and Mrs Eze"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </label>
-        <label className="ad-label" htmlFor="msg-body">
-          Message (editable — {"{name}"} drops the name in)
-          <textarea
-            id="msg-body"
-            className="ad-textarea"
-            rows={3}
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
-          />
-        </label>
-        {body && (
-          <div className="ad-note">
-            Preview: <b style={{ color: "var(--ad-ink)" }}>{kicker}</b> —{" "}
-            {name || "…"} — {preview}
-          </div>
+        {type === "message" ? (
+          <>
+            <label className="ad-label" htmlFor="msg-name">
+              Name (optional)
+              <input
+                id="msg-name"
+                className="ad-input"
+                placeholder="Mr Okafor · Mr and Mrs Eze"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </label>
+            <label className="ad-label" htmlFor="msg-body">
+              Message ({"{name}"} drops the name in)
+              <textarea
+                id="msg-body"
+                className="ad-textarea"
+                rows={3}
+                maxLength={BODY_MAX}
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+              />
+            </label>
+            {(kicker || body) && (
+              <div className="ad-note">
+                Preview: <b style={{ color: "var(--ad-ink)" }}>{kicker}</b>
+                {name ? ` — ${name}` : ""} — {preview}
+              </div>
+            )}
+          </>
+        ) : (
+          <>
+            <label className="ad-label" htmlFor="msg-body">
+              One line under the title (up to {PICTURE_LINE_MAX} characters, optional)
+              <input
+                id="msg-body"
+                className="ad-input"
+                maxLength={PICTURE_LINE_MAX}
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+              />
+            </label>
+            <label className="ad-label" htmlFor="msg-image">
+              Picture
+              <input
+                id="msg-image"
+                ref={fileRef}
+                className="ad-input"
+                type="file"
+                accept="image/*"
+                onChange={(e) => setHasFile(!!e.target.files?.length)}
+              />
+            </label>
+            <div className="ad-note">
+              The picture fills the top of the screen. There is no name box here;
+              type a name into the title if you want one.
+            </div>
+          </>
         )}
-        <label className="ad-label" htmlFor="msg-image">
-          Picture (optional)
-          <input
-            id="msg-image"
-            ref={fileRef}
-            className="ad-input"
-            type="file"
-            accept="image/*"
-          />
-        </label>
         <label className="ad-label" htmlFor="msg-duration">
-          Shows for {durationS} seconds
+          Shows for{" "}
+          {durationS >= 60
+            ? `${Math.floor(durationS / 60)} min${durationS % 60 ? ` ${durationS % 60} s` : ""}`
+            : `${durationS} seconds`}
           <input
             id="msg-duration"
             className="ad-input"
             type="range"
             min={8}
-            max={30}
+            max={120}
             value={durationS}
             onChange={(e) => setDurationS(Number(e.target.value))}
           />
         </label>
         <label className="ad-label" htmlFor="msg-when">
-          Show from (leave empty to post now — time is in this device&rsquo;s
-          clock)
+          Show from (leave empty to post now). Time is hotel time:{" "}
+          <b>{zoneLabel(timezone)}</b>
           <input
             id="msg-when"
             className="ad-input"
@@ -203,7 +404,13 @@ export default function MessagesPage() {
         </label>
         {error && <div className="ad-error">{error}</div>}
         {ok && <div className="ad-badge ok">{ok}</div>}
-        <button className="ad-btn" onClick={post} disabled={!kicker || !body}>
+        <button
+          className="ad-btn"
+          onClick={post}
+          disabled={
+            type === "picture" ? !hasFile : !kicker.trim() && !body.trim()
+          }
+        >
           {when ? "Schedule" : "Post to all screens"}
         </button>
       </section>
@@ -229,7 +436,7 @@ export default function MessagesPage() {
                   </span>
                 </b>
                 <span className="sub">
-                  {new Date(m.startAt).toLocaleString()} ·{" "}
+                  {formatInZone(m.startAt, timezone)} ({zoneLabel(timezone, m.startAt)}) ·{" "}
                   {Math.round(m.durationMs / 1000)}s
                 </span>
               </div>
@@ -256,16 +463,17 @@ export default function MessagesPage() {
       <section className="ad-section">
         <h2>Write a new template</h2>
         <label className="ad-label" htmlFor="tpl-kicker">
-          Heading
+          Title (up to {TITLE_MAX} characters)
           <input
             id="tpl-kicker"
             className="ad-input"
+            maxLength={TITLE_MAX}
             value={newTplKicker}
             onChange={(e) => setNewTplKicker(e.target.value)}
           />
         </label>
         <label className="ad-label" htmlFor="tpl-body">
-          Body (use {"{name}"} where the guest&rsquo;s name goes)
+          Message (the name is typed each time; {"{name}"} drops it in)
           <textarea
             id="tpl-body"
             className="ad-textarea"
@@ -277,7 +485,7 @@ export default function MessagesPage() {
         <button
           className="ad-btn secondary"
           onClick={saveTemplate}
-          disabled={!newTplKicker || !newTplBody}
+          disabled={!newTplKicker.trim() && !newTplBody.trim()}
         >
           Save template
         </button>

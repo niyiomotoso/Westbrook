@@ -21,6 +21,7 @@ export function SlideLayer({
   season,
   snapshot,
   opacity,
+  clearTimeCard = false,
 }: {
   slide: Slide;
   slideIndex: number;
@@ -29,6 +30,8 @@ export function SlideLayer({
   season: Season;
   snapshot: Snapshot;
   opacity: number;
+  /** Right screen: the time card sits on top, so Welcome starts below it. */
+  clearTimeCard?: boolean;
 }) {
   const s = snapshot.settings;
   const tint = season === "xmas";
@@ -36,7 +39,11 @@ export function SlideLayer({
   let content: React.ReactNode;
   switch (slide.kind) {
     case "welcome":
-      content = <WelcomeSlide hotelName={s.hotelName} logoUrl={s.logoUrl} />;
+      content = <WelcomeSlide
+          hotelName={s.hotelName}
+          logoUrl={s.logoUrl}
+          clearTimeCard={clearTimeCard}
+        />;
       break;
     case "room":
       content = (

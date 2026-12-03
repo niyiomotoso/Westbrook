@@ -11,6 +11,12 @@ declare global {
 
 declare const self: ServiceWorkerGlobalScope;
 
+const pageHandler = new NetworkFirst({
+  cacheName: "wall-pages",
+  // Connected-but-no-internet hangs; fall back to the saved copy quickly.
+  networkTimeoutSeconds: 3,
+});
+
 const serwist = new Serwist({
   precacheEntries: self.__SW_MANIFEST,
   // Never auto-skipWaiting: the player activates updates only at a slide
@@ -24,10 +30,17 @@ const serwist = new Serwist({
       // fallback so an offline reload/boot still opens the wall (R11).
       matcher: ({ request, url }) =>
         request.mode === "navigate" && !url.pathname.startsWith("/backoffice"),
-      handler: new NetworkFirst({
-        cacheName: "wall-pages",
-        networkTimeoutSeconds: 5,
-      }),
+      handler: async ({ request, event, url }) => {
+        try {
+          return await pageHandler.handle({ request, event, url });
+        } catch {
+          // Offline and this exact address (e.g. /player?p=2) was never
+          // saved: serve the precached player shell. The page reads ?p=
+          // itself, so the shell is correct for every address.
+          const shell = await serwist.matchPrecache("/player");
+          return shell ?? Response.error();
+        }
+      },
     },
     {
       // Content-hashed, immutable images: cache-first forever. This cache

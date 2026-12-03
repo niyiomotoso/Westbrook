@@ -1,6 +1,7 @@
 "use client";
 
 import { Component, type ReactNode } from "react";
+import { safeReload } from "./reload";
 
 /**
  * Last line of defense (R12/R16): a render crash must never brick a screen —
@@ -18,7 +19,13 @@ export class PlayerErrorBoundary extends Component<
   }
 
   componentDidCatch() {
-    setTimeout(() => window.location.reload(), 4000);
+    // Retry every 4s until the page can actually come back (never a dead
+    // "no internet" page); a render crash with no way back stays on the ground.
+    const retry = () =>
+      void safeReload().then((did) => {
+        if (!did) setTimeout(retry, 4000);
+      });
+    setTimeout(retry, 4000);
   }
 
   render() {

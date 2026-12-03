@@ -14,11 +14,18 @@ export const HEARTBEAT_MS = 60_000;
 const CORNER_PX = 90;
 const HOLD_MS = 5_000;
 
+/** Pure: does a press at (x, y) start the hidden 5s setup hold? Never in address mode. */
+export function startsSetupHold(allow: boolean, x: number, y: number): boolean {
+  return allow && x <= CORNER_PX && y <= CORNER_PX;
+}
+
 export function useKiosk(
   config: PlayerConfig | null,
   getTimezone: () => string,
+  opts: { allowSetupGesture?: boolean } = {},
 ): { gestureFired: boolean; resetGesture: () => void } {
   const [gestureFired, setGestureFired] = useState(false);
+  const allowSetupGesture = opts.allowSetupGesture ?? true;
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Wake lock + watchdog + heartbeats run only in kiosk (configured) mode.
@@ -63,7 +70,7 @@ export function useKiosk(
       // A second pointer while holding must not orphan the first timer
       // (review finding: the overwritten timer could pop the gate alone).
       if (holdTimer.current) return;
-      if (e.clientX <= CORNER_PX && e.clientY <= CORNER_PX) {
+      if (startsSetupHold(allowSetupGesture, e.clientX, e.clientY)) {
         holdTimer.current = setTimeout(() => setGestureFired(true), HOLD_MS);
       }
     }
@@ -106,7 +113,7 @@ export function useKiosk(
       document.documentElement.style.cursor = "";
       cancelHold();
     };
-  }, [config]);
+  }, [config, allowSetupGesture]);
 
   return { gestureFired, resetGesture: () => setGestureFired(false) };
 }

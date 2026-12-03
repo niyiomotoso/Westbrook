@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import "@/styles/reference.css";
+import "@/styles/message.css";
 
 export type ScreenTheme = "night" | "xmas" | "indep";
 

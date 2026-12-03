@@ -15,6 +15,12 @@ import { useEffect, useRef, useState } from "react";
 import { snapshotImageUrls } from "@/lib/active-slides";
 import { boundaryAtOrAfter } from "@/lib/loop-math";
 import type { Snapshot } from "@/lib/snapshot-types";
+import { timeoutSignal } from "./reload";
+import {
+  PRUNE_EVERY_MS,
+  pruneMediaCache,
+  rememberPreviousVersion,
+} from "./media-prune";
 import { registerPlayerSw, scheduleUpdateReload } from "./sw-registration";
 import type { WallClock } from "./wall-clock";
 
@@ -73,6 +79,9 @@ export function usePolledSnapshot(clock: WallClock): Snapshot | null {
 
     function apply(next: Snapshot) {
       const prev = currentRef.current;
+      if (prev && prev.contentVersion !== next.contentVersion) {
+        rememberPreviousVersion(prev); // its photos stay as "the last version"
+      }
       currentRef.current = next;
       setCurrent(next);
       storeSnapshot(next);
@@ -117,7 +126,7 @@ export function usePolledSnapshot(clock: WallClock): Snapshot | null {
         const res = await fetch("/api/content", {
           headers,
           cache: "no-store",
-          signal: AbortSignal.timeout(8000),
+          signal: timeoutSignal(8000),
         });
         if (stopped) return;
         if (res.status === 304) return;
@@ -155,6 +164,13 @@ export function usePolledSnapshot(clock: WallClock): Snapshot | null {
     }
     void poll();
     const pollTimer = setInterval(() => void poll(), POLL_MS);
+    // Hourly photo-cache clean-up (first pass a minute after boot).
+    const prune = () =>
+      void pruneMediaCache(currentRef.current, pendingRef.current);
+    const pruneFirst = setTimeout(prune, 60_000);
+    const pruneTimer = setInterval(prune, PRUNE_EVERY_MS);
+    const onOnline = () => void poll();
+    window.addEventListener("online", onOnline);
 
     // Activation: first boundary ≥ activateAt AND images ready (R27).
     // An image that keeps failing retries every 10s; the old snapshot
@@ -188,8 +204,11 @@ export function usePolledSnapshot(clock: WallClock): Snapshot | null {
 
     return () => {
       stopped = true;
+      window.removeEventListener("online", onOnline);
       clearInterval(pollTimer);
       clearInterval(activateTimer);
+      clearTimeout(pruneFirst);
+      clearInterval(pruneTimer);
     };
     // clock is a stable facade of refs
     // eslint-disable-next-line react-hooks/exhaustive-deps
