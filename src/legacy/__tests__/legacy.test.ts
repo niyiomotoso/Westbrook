@@ -35,6 +35,13 @@ describe("legacy build target", () => {
     expect(() => gapToMargin(".e{gap:3px}")).toThrow(/direction/);
   });
 
+  it("gap + a child's own margin-top are added (verified against the normal page with scripts/legacy-compare)", async () => {
+    const out = await buildLegacy();
+    expect(out.css).toContain(".brandpg>*+.bline{margin-top:20px}"); // gap 6 + margin 14
+    expect(out.css).toContain(".info2>*+.iq{margin-top:18px}"); // gap 14 + margin 4
+    expect(out.css).toContain(".revpg>*+p{margin-top:12px}"); // gap 12 beats `.revpg p{margin:0}`
+  }, 60_000);
+
   it("inline styles: inset: 0, becomes four sides", () => {
     expect(transformSource("a.tsx", "style={{ position: \"absolute\", inset: 0, opacity }}")).toBe(
       "style={{ position: \"absolute\", top: 0, right: 0, bottom: 0, left: 0, opacity }}",

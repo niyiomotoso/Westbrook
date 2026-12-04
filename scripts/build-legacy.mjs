@@ -22,7 +22,13 @@ const src = (...p) => path.join(root, "src", ...p);
 
 export const TARGET = "chrome63";
 
-const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, "");
+/** [gap parent, bare-class child with its own margin-top] pairs that need gap + margin added together. */
+const GAP_CHILD_PAIRS = [
+  [".brandpg", ".bline"],
+  [".info2", ".iq"],
+];
+
+const stripComments =(s) => s.replace(/\/\*[\s\S]*?\*\//g, "");
 
 /** Rewrites `gap` inside flex rules to margins. Throws if a gap rule's direction cannot be decided. */
 export function gapToMargin(css) {
@@ -52,8 +58,17 @@ export function gapToMargin(css) {
   }
   let out = "";
   let pos = 0;
+  let fixups = "";
+  // A child rule that sets its own margin-top ("`.revpg p{margin:0}`", "`.x .y{margin-top:3px}`") beats the plain
+  // `parent>*+*` margin, but with a real gap the two ADD. For `<gapParent> <child>` rules, re-state the sum at the end.
+  const ownTop = (body) => {
+    const t = /(?:^|;)\s*margin-top:\s*(-?[\d.]+)(?:px)?\s*(?=;|$)/.exec(body);
+    if (t) return Number(t[1]);
+    const s = /(?:^|;)\s*margin:\s*(-?[\d.]+)(?:px)?(?:\s|;|$)/.exec(body);
+    return s ? Number(s[1]) : null;
+  };
   for (const r of rules) {
-    const g = /(^|;)\s*gap:\s*(\d+(?:\.\d+)?)(?:px)?\s*(?=;|$)/.exec(r.body);
+    const g =/(^|;)\s*gap:\s*(\d+(?:\.\d+)?)(?:px)?\s*(?=;|$)/.exec(r.body);
     if (!g) continue;
     let dir = dirOf(r.body);
     if (!dir) {
@@ -71,8 +86,30 @@ export function gapToMargin(css) {
     const bodyStart = css.indexOf("{", r.start) + 1;
     out += css.slice(pos, bodyStart) + body + "}" + extra;
     pos = r.end;
+    if (dir === "column" && Number(n) > 0) {
+      for (const parent of r.sel.split(",").map((s) => s.trim())) {
+        for (const x of rules) {
+          if (x.sel.includes(",") || !x.sel.startsWith(parent + " ")) continue;
+          const child = x.sel.slice(parent.length + 1);
+          if (/[\s>+~]/.test(child)) continue;
+          const top = ownTop(x.body);
+          if (top === null) continue;
+          fixups += `${parent}>*+${child}{margin-top:${Number(n) + top}px}`;
+        }
+      }
+    }
   }
-  return out + css.slice(pos);
+  // Bare-class children (`.bline{margin:14px 0}`, `.iq{margin-top:4px}`) do not say which parent they sit in, so the
+  // pairs are listed here. Found with scripts/legacy-compare (every slide variant, legacy vs normal, in current Chrome).
+  // Sum = parent's gap + child's own margin-top. A later, same-strength rule (e.g. `.msgpg .bline` in message.css) still wins.
+  for (const [parent, child] of GAP_CHILD_PAIRS) {
+    const p = rules.find((x) => x.sel === parent);
+    const c = rules.find((x) => x.sel === child);
+    const gp = p && /(?:^|;)\s*gap:\s*(\d+(?:\.\d+)?)/.exec(p.body);
+    const top = c ? ownTop(c.body) : null;
+    if (gp && top !== null) fixups += `${parent}>*+${child}{margin-top:${Number(gp[1]) + top}px}`;
+  }
+  return out + css.slice(pos) + fixups;
 }
 
 export function transformSource(file, raw) {
