@@ -1,0 +1,2 @@
+public/legacy/* -text
+src/legacy/generated.ts -text
