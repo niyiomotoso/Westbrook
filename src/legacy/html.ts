@@ -19,7 +19,7 @@ function show(m){
 }
 window.__wbErr=show;
 window.onerror=function(msg,src,line){show(msg+(line?' ('+String(src||'').split('/').pop()+':'+line+')':''));return false;};
-try{window.addEventListener('error',function(e){var t=e&&e.target;if(t&&t!==window&&t.tagName)show('failed to load '+(t.src||t.href||t.tagName));},true);}catch(e){}
+try{window.addEventListener('error',function(e){var t=e&&e.target;if(t&&t!==window&&(t.tagName==='SCRIPT'||t.tagName==='LINK'))show('failed to load '+(t.src||t.href||t.tagName));},true);}catch(e){}
 try{window.addEventListener('unhandledrejection',function(e){var r=e&&e.reason;show('promise: '+(r&&r.message?r.message:r));});}catch(e){}
 setTimeout(function(){if(err&&err.parentNode)err.parentNode.removeChild(err);err=null;},60000);
 try{if(navigator.serviceWorker&&navigator.serviceWorker.getRegistrations){navigator.serviceWorker.getRegistrations().then(function(rs){for(var i=0;i<rs.length;i++)rs[i].unregister();});}}catch(e){}

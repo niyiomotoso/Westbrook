@@ -26,3 +26,6 @@ coverage/
 next-env.d.ts
 cloudflare-env.d.ts
 public/sw.js
+
+# legacy-vs-normal comparison output
+scripts/legacy-compare/out/

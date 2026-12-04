@@ -98,6 +98,16 @@ describe("legacy routes", () => {
     expect(() => acorn.parse(m![1], { ecmaVersion: 5 })).not.toThrow();
   });
 
+  it("a missing photo or logo is not reported as a page error (only a script or stylesheet is)", () => {
+    expect(BOOT_SCRIPT).toContain("t.tagName==='SCRIPT'||t.tagName==='LINK'");
+    expect(BOOT_SCRIPT).not.toMatch(/IMG/);
+  });
+
+  it("the boot script removes any service worker left by the standard player", () => {
+    expect(BOOT_SCRIPT).toContain("getRegistrations");
+    expect(BOOT_SCRIPT).toContain("unregister");
+  });
+
   it("the build id is escaped so it cannot break out of the script tag", () => {
     const html = legacyPlayerHtml({ buildId: "</script><b>", jsUrl: "/legacy/x.js", css: "" });
     expect(html).not.toContain("</script><b>");
